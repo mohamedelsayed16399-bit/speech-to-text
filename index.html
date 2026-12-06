@@ -174,6 +174,7 @@
       <button class="btn primary" id="copyBtn">📋 نسخ</button>
       <button class="btn" id="shareBtn">📤 مشاركة</button>
       <button class="btn" id="dlBtn">💾 تحميل ملف</button>
+      <button class="btn" id="srtBtn" title="ملف ترجمة SRT بتوقيتات (من تحويل ملف صوتي)">🎬 SRT</button>
       <button class="btn" id="clearBtn">🗑️ مسح</button>
       <button class="btn" id="undoBtn" style="display:none">↩️ رجّع اللي اتمسح</button>
     </div>
@@ -315,7 +316,7 @@ function appendText(t) {
 }
 
 // ---------- 2) File transcription: Whisper in-browser ----------
-let transcriber = null, loadingModel = false, busy = false;
+let transcriber = null, loadingModel = false, busy = false, lastChunks = null, lastDur = 0;
 
 async function getTranscriber(modelId) {
   if (transcriber && transcriber._modelId === modelId) return transcriber;
@@ -364,8 +365,11 @@ async function transcribeFile(file) {
       language: fLang.value,
       task: 'transcribe',
       chunk_length_s: 30,
-      stride_length_s: 5
+      stride_length_s: 5,
+      return_timestamps: true
     });
+    lastChunks = Array.isArray(res.chunks) ? res.chunks : null;
+    lastDur = audioBuf.duration || 0;
     const secs = ((performance.now() - t0) / 1000).toFixed(1);
     appendText(res.text.trim()); pushHist(output.value);
     fileStatus.textContent = `خلص في ${secs} ثانية ✅ (${file.name})`;
@@ -416,6 +420,26 @@ $('dlBtn').addEventListener('click', () => {
   a.download = 'نص-' + new Date().toISOString().slice(0,10) + '.txt';
   a.click();
   URL.revokeObjectURL(a.href);
+});
+function srtTime(s){ s=Math.max(0,+s||0); const h=Math.floor(s/3600),m=Math.floor(s%3600/60),sec=Math.floor(s%60),ms=Math.floor((s%1)*1000); const p=(n,l)=>String(n).padStart(l,'0'); return p(h,2)+':'+p(m,2)+':'+p(sec,2)+','+p(ms,3); }
+$('srtBtn').addEventListener('click', () => {
+  if (!lastChunks || !lastChunks.length) { showToast('حوّل ملف صوتي الأول عشان يبقى فيه توقيتات للـ SRT'); return; }
+  const lines = lastChunks.map((c, i) => {
+    const ts = c.timestamp || [0, 0];
+    const st = ts[0] || 0;
+    let en = ts[1];
+    if (en == null) en = (i + 1 < lastChunks.length && lastChunks[i + 1].timestamp) ? lastChunks[i + 1].timestamp[0] : (lastDur || st + 2);
+    if (!(en > st)) en = st + 1;
+    return (i + 1) + '\n' + srtTime(st) + ' --> ' + srtTime(en) + '\n' + String(c.text || '').trim();
+  }).filter(x => x.split('\n')[2]);
+  if (!lines.length) { showToast('مفيش مقاطع بتوقيتات في آخر تحويل'); return; }
+  const blob = new Blob(['﻿' + lines.join('\n\n') + '\n'], { type: 'text/plain;charset=utf-8' });
+  const a = document.createElement('a');
+  a.href = URL.createObjectURL(blob);
+  a.download = 'ترجمة-' + new Date().toISOString().slice(0,10) + '.srt';
+  a.click();
+  URL.revokeObjectURL(a.href);
+  showToast('اتنزّل ملف SRT 🎬');
 });
 let lastCleared='';
 $('clearBtn').addEventListener('click', () => {
