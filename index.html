@@ -248,13 +248,13 @@ async function keepAwake(on){
   }catch(_){}
 }
 document.addEventListener('visibilitychange',()=>{ if(!document.hidden && wcount>0 && !wlock && navigator.wakeLock){ navigator.wakeLock.request('screen').then(l=>{wlock=l;l.addEventListener('release',()=>{wlock=null})}).catch(()=>{}); } });
-// SIM-FIX-5: beforeunload only while live recording is in progress (the only
-// genuine unsaved state — interim speech not yet final). Transcript text is
-// autosaved continuously, and a stalled file transcription (busy stuck true
-// while the Whisper model/CDN hangs) must never trap the user with a dialog
-// on every reload, so 'busy' no longer arms this guard.
-function onBeforeUnload(e){ e.preventDefault(); e.returnValue=''; }
-function setUnloadGuard(on){ if(on) window.addEventListener('beforeunload', onBeforeUnload); else window.removeEventListener('beforeunload', onBeforeUnload); }
+// SIM-FIX-5: beforeunload fires ONLY while live recording holds genuine unsaved
+// state — interim (unfinalized) speech, or final text not yet flushed by the
+// 600ms autosave. Transcript text is autosaved continuously, and a stalled file
+// transcription (busy stuck true while the Whisper model/CDN hangs) must never
+// trap the user with a dialog on every reload, so 'busy' no longer arms this
+// guard. A recording with nothing said yet loses nothing, so it stays silent.
+window.addEventListener('beforeunload',(e)=>{ if(!recording) return; var unsaved=false; try{ unsaved=output.value!==(localStorage.getItem(LS)||''); }catch(_){ unsaved=output.value.trim()!==''; } if(interimEl.textContent.trim()||unsaved){ e.preventDefault(); e.returnValue=''; } });
 window.__wl={get count(){return wcount}};
 // ---------- 1) Live dictation: Web Speech API ----------
 const SR = window.SpeechRecognition || window.webkitSpeechRecognition;
@@ -266,7 +266,7 @@ if (!SR) {
 } else {
   rec = new SR();
   try{ rec.lang = localStorage.getItem('kn_lang') || 'ar-EG'; }catch(_){ rec.lang='ar-EG'; } langSel.value = rec.lang;
-  langSel.addEventListener('change',()=>{ rec.lang = langSel.value; try{localStorage.setItem('kn_lang',rec.lang);}catch(_){} if(recording){ recording=false; setUnloadGuard(false); try{rec.stop();}catch(_){} } });
+  langSel.addEventListener('change',()=>{ rec.lang = langSel.value; try{localStorage.setItem('kn_lang',rec.lang);}catch(_){} if(recording){ try{rec.stop();}catch(_){} } });
   rec.continuous = true;
   rec.interimResults = true;
 
@@ -284,7 +284,7 @@ if (!SR) {
   };
   rec.onerror = (e) => {
     if (e.error === 'not-allowed' || e.error === 'service-not-allowed') {
-      recording = false; setUnloadGuard(false);
+      recording = false; // mic denied: stop so onend does not restart rec in a loop
       micStatus.textContent = 'لازم تسمح للميكروفون من إعدادات المتصفح';
     } else if (e.error !== 'no-speech') {
       micStatus.textContent = 'حصلت مشكلة: ' + e.error;
@@ -292,7 +292,6 @@ if (!SR) {
   };
   rec.onend = () => {
     if (recording) { try { rec.start(); } catch (_) {} return; } // keep alive across pauses
-    setUnloadGuard(false);
     micBtn.classList.remove('recording');
     micBtn.textContent = '🎤'; stopTimer(); saveNow();
     micStatus.textContent = 'جاهز';
@@ -301,10 +300,10 @@ if (!SR) {
 
   micBtn.addEventListener('click', () => {
     if (recording) {
-      recording = false; keepAwake(false); setUnloadGuard(false);
+      recording = false; keepAwake(false);
       rec.stop();
     } else {
-      recording = true; keepAwake(true); setUnloadGuard(true);
+      recording = true; keepAwake(true);
       finalBefore = output.value;
       try {
         rec.start();
