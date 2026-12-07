@@ -283,12 +283,23 @@ if (!SR) {
     interimEl.textContent = interim;
   };
   rec.onerror = (e) => {
-    if (e.error === 'not-allowed' || e.error === 'service-not-allowed') {
-      recording = false; // mic denied: stop so onend does not restart rec in a loop
-      micStatus.textContent = 'لازم تسمح للميكروفون من إعدادات المتصفح';
-    } else if (e.error !== 'no-speech') {
-      micStatus.textContent = 'حصلت مشكلة: ' + e.error;
-    }
+    if (e.error === 'no-speech') return; // transient: still listening, onend restarts
+    // SIM-FIX-6: any terminal recognition error (network, audio-capture,
+    // not-allowed, ...) leaves NO live recording behind. Before this fix the
+    // flag stayed true (and onend kept restarting the dead recognizer), so
+    // the beforeunload guard stayed armed for the whole session with no UI
+    // trace — any later reload while the text differed from autosave (typing
+    // inside the 600ms flush window, or storage seeded externally) popped a
+    // dialog although nothing was being recorded. That is the R6 11-dialog
+    // flow: interact/stress clicks armed recording, a recognition error left
+    // it stuck, and the 11 wrong-shape reloads (which seed kalami_text) each
+    // fired the guard and stalled the reload.
+    recording = false;
+    micBtn.classList.remove('recording');
+    micBtn.textContent = '🎤'; stopTimer(); keepAwake(false);
+    micStatus.textContent = (e.error === 'not-allowed' || e.error === 'service-not-allowed')
+      ? 'لازم تسمح للميكروفون من إعدادات المتصفح'
+      : 'حصلت مشكلة: ' + e.error;
   };
   rec.onend = () => {
     if (recording) { try { rec.start(); } catch (_) {} return; } // keep alive across pauses
@@ -303,14 +314,18 @@ if (!SR) {
       recording = false; keepAwake(false);
       rec.stop();
     } else {
-      recording = true; keepAwake(true);
+      // SIM-FIX-6: only arm `recording` AFTER rec.start() succeeds. Before,
+      // the flag was set first and a throwing start() (double-tap while
+      // starting, no mic, ...) left recording=true forever with the UI still
+      // showing "جاهز" — invisibly arming the beforeunload guard.
       finalBefore = output.value;
       try {
         rec.start();
-        micBtn.classList.add('recording');
-        micBtn.textContent = '⏹️';
-        micStatus.textContent = 'بتسمعك... اتكلم'; startTimer();
-      } catch (_) {}
+      } catch (_) { return; }
+      recording = true; keepAwake(true);
+      micBtn.classList.add('recording');
+      micBtn.textContent = '⏹️';
+      micStatus.textContent = 'بتسمعك... اتكلم'; startTimer();
     }
   });
 }
