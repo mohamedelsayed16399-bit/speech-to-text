@@ -1,5 +1,5 @@
 // service worker — التحديثات توصل للمستخدم على طول، والأوفلاين لسه شغال
-const CACHE = 'speech-to-text-v9';
+const CACHE = 'speech-to-text-v9-44d21f09';
 const PREFIX = 'speech-to-text-';
 const CORE = ['./', './index.html', './manifest.webmanifest', './icon-192.png', './icon-512.png'];
 function isOwnCache(k) { return k.startsWith(PREFIX) && k !== CACHE; }

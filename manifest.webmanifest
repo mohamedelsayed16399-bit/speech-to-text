@@ -3,7 +3,7 @@
  "short_name": "كلامي نص",
  "description": "اتكلم أو ارفع ريكورد وهيتكتب فورًا بالعربي. مجاني، من غير تسجيل، والملفات بتتحول على جهازك.",
  "start_url": "./",
- "scope": "./",
+ "scope": ".",
  "display": "standalone",
  "lang": "ar",
  "dir": "rtl",
@@ -28,5 +28,6 @@
    "type": "image/png",
    "purpose": "maskable"
   }
- ]
+ ],
+ "id": "."
 }
